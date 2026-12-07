@@ -8,4 +8,5 @@ export default defineConfig({
     apply: 'serve',
   },
   plugins: [react()],
+  base: '/photo_locker/',
 })
