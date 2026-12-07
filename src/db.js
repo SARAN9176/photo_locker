@@ -2,34 +2,59 @@
 const DB_NAME = 'PhotoVaultDB';
 const STORE_NAME = 'photos';
 const SETTINGS_STORE = 'settings';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
+// Initialize IndexedDB
 export const initDB = () => {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    if (!window.indexedDB) {
+      reject(new Error('IndexedDB is not supported in this browser.'));
+      return;
+    }
+
+    const request = window.indexedDB.open(DB_NAME, DB_VERSION);
 
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
 
+      // Create photos store if it does not exist.
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
 
+      // Create settings store if it does not exist.
       if (!db.objectStoreNames.contains(SETTINGS_STORE)) {
         db.createObjectStore(SETTINGS_STORE, { keyPath: 'key' });
       }
     };
 
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+
+      db.onversionchange = () => {
+        db.close();
+      };
+
+      resolve(db);
+    };
+
+    request.onerror = () => {
+      reject(request.error || new Error('Unable to open database.'));
+    };
+
+    request.onblocked = () => {
+      reject(new Error('Database upgrade is blocked. Close other app tabs and try again.'));
+    };
   });
 };
 
+// Save photo
 export const savePhotoToDB = async (photo) => {
   const db = await initDB();
 
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
+
     tx.objectStore(STORE_NAME).put(photo);
 
     tx.oncomplete = () => {
@@ -38,12 +63,20 @@ export const savePhotoToDB = async (photo) => {
     };
 
     tx.onerror = () => {
+      const error = tx.error;
       db.close();
-      reject(tx.error);
+      reject(error || new Error('Unable to save photo.'));
+    };
+
+    tx.onabort = () => {
+      const error = tx.error;
+      db.close();
+      reject(error || new Error('Photo save was cancelled.'));
     };
   });
 };
 
+// Get all photos
 export const getAllPhotosFromDB = async () => {
   const db = await initDB();
 
@@ -51,21 +84,38 @@ export const getAllPhotosFromDB = async () => {
     const tx = db.transaction(STORE_NAME, 'readonly');
     const request = tx.objectStore(STORE_NAME).getAll();
 
+    let photos = [];
+
     request.onsuccess = () => {
-      resolve(request.result.sort((a, b) => b.id - a.id));
+      photos = request.result.sort((a, b) => b.id - a.id);
     };
 
-    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => {
+      db.close();
+      resolve(photos);
+    };
 
-    tx.oncomplete = () => db.close();
+    tx.onerror = () => {
+      const error = tx.error;
+      db.close();
+      reject(error || new Error('Unable to load photos.'));
+    };
+
+    tx.onabort = () => {
+      const error = tx.error;
+      db.close();
+      reject(error || new Error('Photo loading was cancelled.'));
+    };
   });
 };
 
+// Delete photo
 export const deletePhotoFromDB = async (id) => {
   const db = await initDB();
 
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
+
     tx.objectStore(STORE_NAME).delete(id);
 
     tx.oncomplete = () => {
@@ -74,12 +124,20 @@ export const deletePhotoFromDB = async (id) => {
     };
 
     tx.onerror = () => {
+      const error = tx.error;
       db.close();
-      reject(tx.error);
+      reject(error || new Error('Unable to delete photo.'));
+    };
+
+    tx.onabort = () => {
+      const error = tx.error;
+      db.close();
+      reject(error || new Error('Photo deletion was cancelled.'));
     };
   });
 };
 
+// Save application setting
 export const saveSettingToDB = async (key, value) => {
   const db = await initDB();
 
@@ -97,12 +155,20 @@ export const saveSettingToDB = async (key, value) => {
     };
 
     tx.onerror = () => {
+      const error = tx.error;
       db.close();
-      reject(tx.error);
+      reject(error || new Error('Unable to save settings.'));
+    };
+
+    tx.onabort = () => {
+      const error = tx.error;
+      db.close();
+      reject(error || new Error('Settings save was cancelled.'));
     };
   });
 };
 
+// Get application setting
 export const getSettingFromDB = async (key) => {
   const db = await initDB();
 
@@ -110,12 +176,27 @@ export const getSettingFromDB = async (key) => {
     const tx = db.transaction(SETTINGS_STORE, 'readonly');
     const request = tx.objectStore(SETTINGS_STORE).get(key);
 
+    let setting = null;
+
     request.onsuccess = () => {
-      resolve(request.result?.value ?? null);
+      setting = request.result?.value ?? null;
     };
 
-    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => {
+      db.close();
+      resolve(setting);
+    };
 
-    tx.oncomplete = () => db.close();
+    tx.onerror = () => {
+      const error = tx.error;
+      db.close();
+      reject(error || new Error('Unable to load settings.'));
+    };
+
+    tx.onabort = () => {
+      const error = tx.error;
+      db.close();
+      reject(error || new Error('Settings loading was cancelled.'));
+    };
   });
 };
