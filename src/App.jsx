@@ -11,6 +11,10 @@ import './App.css';
 
 // Secure PIN hashing
 const hashPin = async (pin, saltText) => {
+  if (!window.crypto || !window.crypto.subtle) {
+    throw new Error('Secure Crypto API is unavailable.');
+  }
+
   const encoder = new TextEncoder();
   const salt = saltText
     ? Uint8Array.from(atob(saltText), c => c.charCodeAt(0))
@@ -80,7 +84,8 @@ function App() {
         setLoginPin(login);
         setVaultPin(vault);
         setScreen(login ? 'login' : 'setup');
-      } catch {
+      } catch (err) {
+        console.error('Settings Error:', err);
         setError('Unable to load settings.');
       }
     };
@@ -135,14 +140,25 @@ function App() {
     }
 
     try {
+      if (!window.isSecureContext) {
+        throw new Error('A secure HTTPS connection is required.');
+      }
+
+      if (!window.indexedDB) {
+        throw new Error('IndexedDB is unavailable.');
+      }
+
       const hashed = await hashPin(inputPin);
       await saveSettingToDB('loginPin', hashed);
 
       setLoginPin(hashed);
       setInputPin('');
       setScreen('login');
-    } catch {
-      setError('Unable to create Login PIN.');
+    } catch (err) {
+      console.error('Login PIN Error:', err);
+      setError(
+        `Unable to create Login PIN: ${err?.message || 'Unknown error.'}`
+      );
     }
   };
 
@@ -151,14 +167,19 @@ function App() {
     e.preventDefault();
     setError('');
 
-    const valid = await verifyPin(inputPin, loginPin);
+    try {
+      const valid = await verifyPin(inputPin, loginPin);
 
-    if (valid) {
-      setInputPin('');
-      setScreen('home');
-    } else {
-      setError('Incorrect Login PIN. Please try again.');
-      setInputPin('');
+      if (valid) {
+        setInputPin('');
+        setScreen('home');
+      } else {
+        setError('Incorrect Login PIN. Please try again.');
+        setInputPin('');
+      }
+    } catch (err) {
+      console.error('Login Error:', err);
+      setError('Unable to verify Login PIN.');
     }
   };
 
@@ -185,7 +206,6 @@ function App() {
         if (!valid) {
           setError('Incorrect Vault PIN. Please try again.');
           setInputPin('');
-          setLoading(false);
           return;
         }
       }
@@ -194,7 +214,8 @@ function App() {
       setPhotos(storedPhotos);
       setInputPin('');
       setScreen('gallery');
-    } catch {
+    } catch (err) {
+      console.error('Vault Error:', err);
       setError('Unable to open Vault. Please try again.');
     } finally {
       setLoading(false);
@@ -228,7 +249,8 @@ function App() {
       }
 
       setPhotos(await getAllPhotosFromDB());
-    } catch {
+    } catch (err) {
+      console.error('Upload Error:', err);
       setError('Unable to upload photos.');
     }
 
@@ -244,7 +266,8 @@ function App() {
       if (selectedPhoto?.id === id) {
         setSelectedPhoto(null);
       }
-    } catch {
+    } catch (err) {
+      console.error('Delete Error:', err);
       setError('Unable to delete photo.');
     }
   };
@@ -294,7 +317,8 @@ function App() {
       setNewPin('');
       setError('');
       alert('PIN updated successfully.');
-    } catch {
+    } catch (err) {
+      console.error('Change PIN Error:', err);
       setError('Unable to update PIN.');
     }
   };
@@ -367,7 +391,7 @@ function App() {
     );
   }
 
-  // Normal Home Screen - No Photos
+  // Normal Home Screen
   if (screen === 'home') {
     return (
       <div className="app-container">
